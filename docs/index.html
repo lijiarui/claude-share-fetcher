@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>claude-share-fetcher — 把 Claude 分享链接和它生成的文件一起抓下来</title>
+  <meta name="description" content="Claude 的 share link 只公开对话，不公开文件。这个工具把 transcript + 所有 Claude 生成的 pptx / pdf / md 一次抓全。">
+  <style>
+    :root {
+      --bg: #fafaf9;
+      --fg: #1c1917;
+      --muted: #57534e;
+      --faint: #a8a29e;
+      --border: #e7e5e4;
+      --accent: #c2410c;
+      --accent-bg: rgba(194, 65, 12, 0.08);
+      --code-bg: #1c1917;
+      --code-fg: #fafaf9;
+      --card-bg: #ffffff;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { padding: 0; margin: 0; }
+    body {
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      line-height: 1.65;
+      font-size: 16px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 80px 24px 96px; }
+    .mark {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      color: var(--muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    h1 {
+      font-size: 40px;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+      margin: 14px 0 20px;
+      font-weight: 700;
+    }
+    h2 {
+      font-size: 22px;
+      line-height: 1.3;
+      margin: 56px 0 14px;
+      font-weight: 600;
+      letter-spacing: -0.005em;
+    }
+    p { margin: 0 0 16px; }
+    .lead { font-size: 18.5px; line-height: 1.55; color: var(--muted); margin-bottom: 32px; }
+    code {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      background: rgba(28, 25, 23, 0.06);
+      padding: 2px 5px;
+      border-radius: 3px;
+    }
+    pre {
+      background: var(--code-bg);
+      color: var(--code-fg);
+      padding: 18px 20px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      margin: 0 0 18px;
+    }
+    pre code { background: transparent; padding: 0; color: inherit; font-size: inherit; }
+    .pre-light {
+      background: #fff;
+      color: var(--fg);
+      border: 1px solid var(--border);
+      padding: 14px 18px;
+      border-radius: 6px;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.65;
+      overflow-x: auto;
+      margin: 0 0 18px;
+      white-space: pre;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin: 22px 0; }
+    .card {
+      padding: 18px 20px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--card-bg);
+    }
+    .card .num {
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--faint);
+      letter-spacing: 0.12em;
+    }
+    .card .title { font-weight: 600; font-size: 15px; margin-top: 4px; }
+    .card .body { font-size: 14px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+    a { color: var(--accent); text-decoration: none; border-bottom: 1px solid currentColor; }
+    a:hover { background: var(--accent-bg); }
+    .accent { color: var(--accent); }
+    table.compare {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 14.5px;
+      margin: 8px 0 16px;
+    }
+    table.compare td, table.compare th {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    table.compare th {
+      font-weight: 600;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--fg);
+    }
+    table.compare tr:last-child td { border-bottom: none; }
+    table.compare td:first-child { color: var(--muted); }
+    table.compare td:last-child { color: var(--fg); }
+    hr { border: none; border-top: 1px solid var(--border); margin: 56px 0 32px; }
+    .note { color: var(--muted); font-size: 14px; }
+    .footer {
+      margin-top: 64px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .footer a { color: var(--muted); }
+    .out-tree { color: var(--fg); }
+    .out-tree .dim { color: var(--faint); }
+    .out-tree .keep { color: var(--accent); }
+    @media (max-width: 600px) {
+      main { padding: 56px 20px 72px; }
+      h1 { font-size: 30px; }
+      h2 { font-size: 19px; margin-top: 44px; }
+      .lead { font-size: 17px; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <div class="mark">claude-share-fetcher</div>
+  <h1>把 Claude 分享链接和它生成的文件，一起抓下来。</h1>
+  <p class="lead">Claude 的 share link 公开了对话，但 Claude 在对话里产出的 pptx / pdf / md，匿名访问者看不见，作者本人也只能在 web UI 里一个个点。更糟：sandbox 会清掉旧版本，让 Claude 改了 5 版的 pptx 只剩最新一版。这个工具用一行命令把 transcript + 所有还活着的文件一并落盘。</p>
+
+  <h2>三件事不对劲</h2>
+  <table class="compare">
+    <thead>
+      <tr><th style="width: 50%">你以为的 share link</th><th style="width: 50%">实际给你的</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>分享 = 对话 + 文件</td>
+        <td><span class="accent">只有对话</span>。pptx / pdf / md 在 share 页面完全不暴露。</td>
+      </tr>
+      <tr>
+        <td>历史版本（v1, v2, v3…）都能拿回来</td>
+        <td><span class="accent">只剩最新一版</span>。同路径写入会覆盖前面的。</td>
+      </tr>
+      <tr>
+        <td>分享链接还在，文件就还在</td>
+        <td><span class="accent">实测不到 24 小时</span> sandbox 就开始回收，过期 404。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>它是怎么用的</h2>
+  <pre><code>$ node fetch-share.mjs https://claude.ai/share/&lt;uuid&gt;
+
+[fetch-share] opening https://claude.ai/share/...
+[fetch-share] downloading 6 file(s) from conversation a1b2c3d4...
+[fetch-share] ✓ 重新发明组织_Grace_分享_v5.pptx (418.0 KB)
+[fetch-share] wrote out/&lt;uuid&gt;/transcript.json
+[fetch-share] wrote out/&lt;uuid&gt;/transcript.md</code></pre>
+
+  <p>抓完是这个样子：</p>
+  <div class="pre-light out-tree">out/&lt;share-uuid&gt;/
+├── <span class="keep">transcript.json</span>     <span class="dim"># 原始 snapshot 数据</span>
+├── <span class="keep">transcript.md</span>       <span class="dim"># 渲染好的对话 + 文件索引</span>
+└── <span class="keep">files/</span>
+    └── 重新发明组织_v5.pptx</div>
+
+  <p class="note">Markdown 顶部自动列出所有下载的文件，方便回看时定位；正文里 tool 调用渲染成可折叠 <code>&lt;details&gt;</code>，不淹没主线。</p>
+
+  <h2>为什么值得装</h2>
+  <div class="grid">
+    <div class="card">
+      <div class="num">01</div>
+      <div class="title">本地完整归档</div>
+      <div class="body">transcript + 所有 Claude 生成的文件一次性落盘。下次想找当时聊出来的那版 pptx，不用刷历史。</div>
+    </div>
+    <div class="card">
+      <div class="num">02</div>
+      <div class="title">抢在 sandbox 回收前</div>
+      <div class="body">Claude 容器只保留最新一批文件，过了窗口连作者本人也拿不到。工具帮你把窗口里的全抓走。</div>
+    </div>
+    <div class="card">
+      <div class="num">03</div>
+      <div class="title">不要 API key</div>
+      <div class="body">基于你已登录 Chrome 的 cookie，本地运行。不上传任何东西到第三方服务。</div>
+    </div>
+  </div>
+
+  <h2>装一下</h2>
+  <pre><code>git clone https://github.com/lijiarui/claude-share-fetcher
+cd claude-share-fetcher
+npm install</code></pre>
+  <p class="note">需要 Node 18+ 和系统 Chrome。唯一依赖是 Playwright。</p>
+
+  <h2>配 cookie（一次）</h2>
+  <p>从你日常 Chrome 复制两个 cookie 过来，工具就能调已登录的下载 API：</p>
+  <pre><code># 1. 打开 claude.ai → DevTools → Application → Cookies → claude.ai
+# 2. 复制两个 Value: sessionKey, lastActiveOrg
+node fetch-share.mjs --save-auth '&lt;sessionKey&gt;' --org '&lt;lastActiveOrg&gt;'</code></pre>
+  <p class="note">之后每次成功下载，sessionKey 自动刷新写回。基本不用再管。</p>
+
+  <hr>
+
+  <p class="note">代码 ~400 行 Node，单文件，依赖只有 Playwright。完整的设计取舍写在 <code>CLAUDE.md</code> 里——给后续维护者看。</p>
+
+  <div class="footer">
+    <span>MIT License</span>
+    <span><a href="https://github.com/lijiarui/claude-share-fetcher">GitHub</a> · <a href="../README.md">README</a></span>
+  </div>
+</main>
+</body>
+</html>

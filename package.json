@@ -1,0 +1,34 @@
+{
+  "name": "claude-share-fetcher",
+  "version": "1.0.0",
+  "description": "Save your Claude shares — including the files Claude actually made. Fetches transcript + every generated file (pptx/pdf/md/...) from a claude.ai share link.",
+  "main": "fetch-share.mjs",
+  "type": "module",
+  "bin": {
+    "fetch-share": "./fetch-share.mjs"
+  },
+  "scripts": {
+    "start": "node fetch-share.mjs"
+  },
+  "keywords": [
+    "claude",
+    "anthropic",
+    "claude-ai",
+    "share",
+    "scraper",
+    "archive",
+    "playwright"
+  ],
+  "author": "Grace Li (李佳芮)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lijiarui/claude-share-fetcher.git"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "playwright": "^1.59.1"
+  }
+}
