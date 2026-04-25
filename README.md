@@ -2,7 +2,7 @@
 
 > Save your Claude shares — including the files Claude actually made.
 
-[简体中文](./README.zh.md) · [Landing page](./docs/index.html)
+[简体中文](./README.zh.md) · [Landing page](http://rui.juzi.bot/claude-share-fetcher/)
 
 Claude's public share links (`https://claude.ai/share/<uuid>`) publish the conversation, but **not the files Claude generated in it** — pptx, pdf, md, xlsx, you name it. Anonymous viewers can't see them; the author can only download them one-by-one in the web UI; and Claude's sandbox recycles older outputs in well under a day.
 

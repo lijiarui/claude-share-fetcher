@@ -2,7 +2,7 @@
 
 > 把 Claude 分享链接和它生成的文件，一起抓下来。
 
-[English](./README.md) · [介绍页](./docs/index.html)
+[English](./README.md) · [介绍页](http://rui.juzi.bot/claude-share-fetcher/)
 
 Claude 的公开分享链接（`https://claude.ai/share/<uuid>`）公开了对话，但**没公开 Claude 在对话里产出的 pptx / pdf / md / xlsx**——匿名访问者看不见，作者本人也只能在 web UI 里一个个手动下载。更糟：sandbox 会清掉旧版本，让 Claude 改了 5 版的 pptx 只剩最新一版。
 
