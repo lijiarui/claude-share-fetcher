@@ -1,45 +1,64 @@
 # claude-share-fetcher
 
-> Save your Claude shares — including the files Claude actually made.
+> Pull a claude.ai share into local files — so Claude Code can read it as context.
 
-[简体中文](./README.zh.md) · [Landing page](http://rui.juzi.bot/claude-share-fetcher/)
-
-Claude's public share links (`https://claude.ai/share/<uuid>`) publish the conversation, but **not the files Claude generated in it** — pptx, pdf, md, xlsx, you name it. Anonymous viewers can't see them; the author can only download them one-by-one in the web UI; and Claude's sandbox recycles older outputs in well under a day.
-
-This tool grabs both — the full transcript *and* every file still alive in the container — in one shot, locally.
+You think with **claude.ai** (web). You build with **Claude Code** (terminal). The two don't know about each other. This tool bridges them: one command turns a `claude.ai/share/<uuid>` link into a local folder Claude Code can `Read`.
 
 ```bash
 node fetch-share.mjs https://claude.ai/share/<uuid>
-# → out/<uuid>/transcript.json
-# → out/<uuid>/transcript.md
-# → out/<uuid>/files/<every-pptx-pdf-md-Claude-made>
+# → out/<uuid>/transcript.md       full conversation, ready for Claude Code
+# → out/<uuid>/transcript.json     raw snapshot, for scripting
+# → out/<uuid>/files/              every pptx / pdf / md / xlsx Claude made in that conversation
 ```
+
+Then in Claude Code: `cd out/<uuid>` (or just `Read` the transcript directly) and the model has the full context of the web session — the decisions, the artifacts, the back-and-forth.
+
+[简体中文](./README.zh.md) · [Landing page](http://rui.juzi.bot/claude-share-fetcher/)
 
 ---
 
-## Why this exists
+## The problem
 
-Three things you'd reasonably assume about a Claude share link, that aren't true:
+If you use claude.ai web for thinking and Claude Code for building, you've hit this:
 
-| You'd expect | What share links actually give you |
-|---|---|
-| Conversation + every file Claude made | Conversation only. Files are unreachable from the share URL. |
-| Version history (v1, v2, v3…) intact | Just the latest. Same-path writes overwrite older versions. |
-| Files persist as long as the link does | Sandbox container recycles them; <24h window in practice. |
+- The web session converged on a strategy / spec / pitch deck.
+- You switch to Claude Code to act on it.
+- Claude Code knows nothing about the web conversation.
+- `WebFetch` on a share link → blocked by Cloudflare.
+- The share page UI doesn't expose the pptx / pdf / md files anyway.
+- You copy-paste 200 lines, re-explain the artifacts, lose the pptx entirely. Every time.
 
-If you use Claude to produce real artifacts — decks, reports, research notes — and you want them archived alongside the conversation that produced them, the native share link doesn't cut it. This tool fills the gap.
+Native share links are read-only displays for humans, not feeds for another Claude instance. This tool fills that gap.
 
-## How it works (briefly)
+## What you get
 
-1. **Transcript** comes from Claude's internal `/api/chat_snapshots/<uuid>` endpoint. Public, but Cloudflare-gated, so we drive system Chrome via Playwright to get past the JS challenge.
-2. **Files** come from the authenticated conversation endpoint:
-   ```
-   GET /api/organizations/<org>/conversations/<conv>/wiggle/download-file?path=<file_path>
-   ```
-   This requires you to be logged into claude.ai. We use cookies copied from your normal Chrome (no browser login automation — Cloudflare and Google block that).
-3. **Auth** is two cookies: `sessionKey` and `lastActiveOrg`. You copy them once, the tool stores them at `~/.claude-share-fetcher/auth.json` (mode 0600), and refreshes the rotated `sessionKey` on every successful run.
+```
+out/<share-uuid>/
+├── transcript.md      ← human + LLM readable, clean rendering of every content block
+├── transcript.json    ← raw snapshot, for scripts
+└── files/
+    └── <every file Claude generated, original filenames including non-ASCII>
+```
 
-Full design notes for future maintainers live in [`CLAUDE.md`](./CLAUDE.md) — Cloudflare fingerprinting, why `lastActiveOrg` matters as a cookie not just a URL segment, and the sandbox retention quirks.
+`transcript.md` opens with a "Generated files" index, then renders each turn. Tool calls and tool results render as collapsible `<details>` — eyes skim, but Claude Code's `Read` still gets the full content. Code blocks keep their language tags. Tables stay tables. Unknown block types fall back to fenced JSON — nothing is silently dropped.
+
+## Use it as Claude Code context
+
+A few patterns I use:
+
+```bash
+# 1. Spin up a Claude Code session in the share's folder
+cd out/<share-uuid> && claude
+
+# 2. Reference it from another project's CLAUDE.md
+echo "Prior conversation: $(pwd)/out/<uuid>/transcript.md" >> CLAUDE.md
+
+# 3. Point Claude Code at a specific file Claude generated for you
+# In a Claude Code prompt:
+# "Read out/<uuid>/files/strategy.pptx and turn slide 4 into a project plan"
+```
+
+Files keep their original filenames (Chinese / Japanese / Korean too), so semantics survive the round-trip.
 
 ## Install
 
@@ -51,93 +70,90 @@ npm install
 
 Requirements:
 - **Node 18+**
-- **System Chrome** (`/Applications/Google Chrome.app` on macOS) — the tool uses `channel: 'chrome'`, not Playwright's bundled Chromium. No `npx playwright install` needed.
+- **System Chrome** at `/Applications/Google Chrome.app` (macOS) or equivalent. The tool uses `channel: 'chrome'`, not Playwright's bundled Chromium — needed to slip past Cloudflare's JS challenge. No `npx playwright install` step.
 - Only npm dependency: `playwright`.
 
 ## Setup (one time)
 
-Copy two cookies from your logged-in Chrome:
+Two cookies authenticate to claude.ai. You copy them from your normal logged-in Chrome:
 
-1. Open https://claude.ai in your normal Chrome.
-2. F12 → **Application** → left sidebar **Cookies** → `https://claude.ai`.
-3. Copy these two Values:
-   - `sessionKey` (starts with `sk-ant-sid02-…`)
+1. Open https://claude.ai in your normal Chrome (logged in).
+2. F12 → **Application** → left sidebar **Cookies** → `https://claude.ai`
+3. Copy two Values:
+   - `sessionKey` (long string starting with `sk-ant-sid02-…`)
    - `lastActiveOrg` (a UUID)
 4. Save them:
    ```bash
    node fetch-share.mjs --save-auth '<sessionKey>' --org '<lastActiveOrg>'
    ```
 
-Stored at `~/.claude-share-fetcher/auth.json` (mode 0600). Both cookies are required — `sessionKey` authenticates, `lastActiveOrg` scopes which org's container to inspect. Without the org cookie, every download silently 404s.
+Stored at `~/.claude-share-fetcher/auth.json` (mode 0600). **Both cookies are required** — `sessionKey` authenticates, `lastActiveOrg` scopes the request to the right org's container. Without `lastActiveOrg`, every download silently 404s (this took an afternoon to figure out — see `CLAUDE.md`).
+
+The tool **auto-refreshes sessionKey** after each successful download — Claude rotates it server-side, the tool reads the new value from the browser context and rewrites auth.json. Set it once, forget it.
 
 ## Usage
 
 ```bash
-# Default: fetch transcript + all files
+# Fetch transcript + all generated files (default)
 node fetch-share.mjs <url-or-uuid>
 
-# Transcript only
+# Transcript only (skip files)
 node fetch-share.mjs <url-or-uuid> --no-files
 
 # Custom output dir
 node fetch-share.mjs <url-or-uuid> --out ~/archive
 
-# Markdown only (no JSON)
+# Markdown only (skip JSON)
 node fetch-share.mjs <url-or-uuid> --format md
 
-# Watch the browser (debugging)
+# Watch the browser (debug)
 node fetch-share.mjs <url-or-uuid> --show
 ```
 
-`<url-or-uuid>` accepts either the full share URL or just the bare UUID.
+Accepts either a full share URL or just the bare UUID.
 
-### Output
-
-```
-out/<share-uuid>/
-├── transcript.json     # raw snapshot payload
-├── transcript.md       # rendered markdown (with a files index at top)
-└── files/
-    └── <original filename, including non-ASCII names>
-```
-
-The Markdown lists every downloaded file at the top with its original sandbox path, then renders the conversation. Tool calls and tool results render as collapsible `<details>` blocks so they don't dominate the transcript.
-
-stdout is a single JSON line summary; everything human-readable goes to stderr — pipe stdout into `jq` if you want to script around it.
+stdout is a single-line JSON summary (pipe to `jq`); all human-readable logs go to stderr.
 
 ### Options
 
 | Flag | Effect | Default |
 |---|---|---|
 | `--out <dir>` | Output directory | `./out` |
-| `--format json\|md\|both` | Transcript formats to write | `both` |
+| `--format json\|md\|both` | Transcript formats | `both` |
 | `--no-files` | Skip file downloads | files on |
-| `--session-key <key>` | One-shot auth (overrides `auth.json`) | use saved |
+| `--session-key <key>` | One-shot auth (overrides saved) | use saved |
 | `--org <uuid>` | One-shot org override | use saved |
 | `--show` | Show the Chrome window | hidden |
 | `--save-auth <key>` | Save credentials and exit (also requires `--org`) | — |
 
+## Features (each is a tradeoff that took a try to get right)
+
+- **Cloudflare-resilient.** Drives system Chrome, not bundled Chromium — survives the JS challenge that blocks naive `curl` / `fetch` / Playwright defaults.
+- **Two-way snapshot capture.** A passive `page.on('response')` listener catches the snapshot during page hydration; if it misses (cached, raced), the tool falls back to a direct API call inside the same browser context.
+- **Auth via cookie copy, not OAuth.** Claude.ai's login flow is locked down against headless browsers (Cloudflare Turnstile + Google "browser unsafe"). Sidestepped by reusing your real Chrome session.
+- **sessionKey auto-refreshes.** Stored cookie stays fresh across runs without manual rotation.
+- **Pre-flight auth check** with a multi-line walkthrough banner — first run with no cookie shows clear instructions, not a cryptic 404.
+- **Honest errors.** When a download 404s, the tool surfaces Anthropic's actual error message (e.g. `File not found in container` for sandbox-purged files) so you can tell tool issues from data-gone issues.
+- **Faithful Markdown rendering.** Handles `text` / `code_block` / `json_block` / `table` / `image` / `local_resource` / `tool_use` / `tool_result`. Unknown block types degrade to fenced JSON instead of being dropped.
+- **Collapsible tool calls.** Rendered as `<details>` so a human transcript reader skims, but `Read` from Claude Code still gets the full content (Markdown source ≠ rendered HTML).
+- **Bounded tool_result truncation** at 4000 chars — keeps mega-results from blowing up the transcript without losing the structure.
+- **RFC 5987 filename parsing.** Chinese / Japanese / Korean filenames survive the download intact.
+- **stdout JSON / stderr logs.** Easy to script around: `node fetch-share.mjs <uuid> 2>/dev/null | jq .filesDownloaded`.
+- **Single Node file**, ~400 lines, only dep is Playwright. Easy to audit, fork, modify.
+
 ## Caveats
 
-- **Sandbox retention is the binding constraint.** If you want Claude's outputs archived, run the tool soon after the conversation. Files purge fast and there's no way to recover them once they're gone — you'll get `404 — File not found in container`.
-- **Only your own conversations.** The download endpoint requires authenticated access to the conversation. Even with someone else's share link, you can only retrieve files from conversations under *your* account.
-- **Public deps don't change the auth model.** This tool doesn't use the Anthropic API. It's strictly your own claude.ai web session, replayed via cookies, talking to the same endpoints your browser uses.
+- **Sandbox retention is the binding constraint.** Claude's execution container recycles older outputs fast — empirically <24h. Same-path writes also overwrite older versions (your `v1..v5` pptx series leaves only `v5` retrievable). Run the tool soon after the conversation; you'll see `404 — File not found in container` for purged files.
+- **Only your own conversations.** The download endpoint requires authenticated access. Even with someone else's share link, you can only retrieve files from conversations under *your own* account.
+- **Not the Anthropic API.** This is your claude.ai web session, replayed via cookies, hitting the same endpoints your browser uses. No API key involved.
 
-## Project layout
+## Architecture
 
-```
-claude-share-fetcher/
-├── fetch-share.mjs     # the whole tool, one file
-├── docs/index.html     # landing page (open it locally, or serve via GitHub Pages)
-├── CLAUDE.md           # design notes for maintainers (read before editing)
-├── README.md           # this file
-├── README.zh.md        # Chinese version
-└── package.json
-```
+For maintainers / forkers, the non-obvious design decisions (Cloudflare evasion, why `lastActiveOrg` must be a *cookie* not just a URL segment, sandbox quirks, content block rendering) are documented in [`CLAUDE.md`](./CLAUDE.md).
 
 ## Contributing
 
-It's a ~400-line single-file Node tool. There's no test suite, lint, or build step — verify changes by running against a known-good share and inspecting `out/`. Use `--show` to watch the browser. Read `CLAUDE.md` first; the non-obvious design decisions (Cloudflare evasion, the `lastActiveOrg` cookie requirement, sandbox retention) are documented there.
+Single `.mjs` file, ~400 lines, no test framework — verify changes by running against a known-good share and inspecting `out/`. Use `--show` to watch the browser. Read `CLAUDE.md` first.
 
 If Anthropic adds a new content block type, you'll see raw JSON in `transcript.md` instead of a clean render — that's the signal to add a case to `renderBlock()`.
 
